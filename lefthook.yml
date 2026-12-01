@@ -221,13 +221,19 @@ pre-commit:
 
     # ─── shellcheck ───────────────────────────────────────────────────────
     # Lints staged shell scripts.
+    #
+    # The globs are "**/*" and not "*": with the doublestar matcher, "*"
+    # does not cross a directory boundary, so "*.sh" matches a script in
+    # the repository ROOT only. A consumer whose scripts live in scripts/,
+    # bin/ or tests/ got no shellcheck at all, and the log line said
+    # "skip" rather than "fail".
 
     shellcheck:
       glob:
-        - "*.sh"
-        - "*.bash"
-        - "*.zsh"
-        - "*.ksh"
+        - "**/*.sh"
+        - "**/*.bash"
+        - "**/*.zsh"
+        - "**/*.ksh"
       run: shellcheck {staged_files}
       skip:
         - run: "! command -v shellcheck"
@@ -247,13 +253,18 @@ pre-commit:
 
     # ─── hadolint ─────────────────────────────────────────────────────────
     # Lints staged Dockerfiles.
+    #
+    # The globs are "**/*" and not "*": with the doublestar matcher, "*"
+    # does not cross a directory boundary, so "Dockerfile" matched the
+    # repository ROOT only. A Dockerfile in .devcontainer/ or docker/ was
+    # never linted, and the log line said "skip" rather than "fail".
 
     hadolint:
       glob:
-        - "Dockerfile"
-        - "Dockerfile.*"
-        - "*.dockerfile"
-        - "*.Dockerfile"
+        - "**/Dockerfile"
+        - "**/Dockerfile.*"
+        - "**/*.dockerfile"
+        - "**/*.Dockerfile"
       run: hadolint {staged_files}
       skip:
         - run: "! command -v hadolint"
