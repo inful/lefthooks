@@ -76,7 +76,29 @@ else
         echo "         github.com/inful/lefthooks. Continuing — fix the config" >&2
         echo "         if this isn't intentional." >&2
     fi
+    # A colon in the part of the URL after the scheme makes git read the
+    # rest as a port number: "https://github.com:inful/lefthooks.git" is
+    # refused with "Port number was not a decimal number", and lefthook
+    # then fetches nothing and runs no hook at all.
+    url="$(sed -n 's/^[[:space:]]*-*[[:space:]]*git_url:[[:space:]]*//p' "${CONSUMER_ABS}/lefthook.yml" | head -1)"
+    if printf '%s' "${url}" | grep -qE '^https?://[^/]*:'; then
+        echo "Warning: ${CONSUMER_ABS}/lefthook.yml has the URL ${url}" >&2
+        echo "         git reads the part after the colon as a port number and" >&2
+        echo "         refuses it, so lefthook runs no hook. It has to be" >&2
+        echo "         https://github.com/inful/lefthooks.git" >&2
+    fi
 fi
+
+# ─── Step 1b: the default configuration of typos and gitleaks ─────────────
+# The configs are only copied when the consumer does not have one: they
+# are the defaults of the family, and a consumer that tuned its own keeps
+# it.
+for config in _typos.toml .gitleaks.toml; do
+    if [ ! -f "${CONSUMER_ABS}/${config}" ] && [ -f "${CENTRAL_ROOT}/templates/${config}" ]; then
+        echo "→ ${CONSUMER_ABS}/${config} missing — copying the default"
+        cp "${CENTRAL_ROOT}/templates/${config}" "${CONSUMER_ABS}/${config}"
+    fi
+done
 
 # ─── Step 2: install git hooks ─────────────────────────────────────────────
 echo "→ Running 'lefthook install' in ${CONSUMER_ABS}"

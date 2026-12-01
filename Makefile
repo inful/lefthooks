@@ -24,7 +24,7 @@ CONSUMERS ?= \
 	$(REPOS_DIR)/readeckorator \
 	$(REPOS_DIR)/repo-mr-file
 
-.PHONY: help test validate dump install-into install-all
+.PHONY: help test validate dump install-into install-all bump-consumers
 
 help:
 	@echo "Targets:"
@@ -60,4 +60,32 @@ install-all:
 		echo ""; \
 		echo "==> $$c"; \
 		bash bin/install-into.sh "$$c" || exit 1; \
+	done
+
+# Set the version of the shared config in the consumers:
+#   make bump-consumers VERSION=v0.7.0
+#
+# It rewrites the pin in the lefthook.yml and in the workflow of every
+# consumer and prints what it changed. The commit and the pull request
+# are left to the developer: every consumer is a repository of its own.
+bump-consumers:
+	@if [ -z "$(VERSION)" ]; then \
+		echo "Usage: make bump-consumers VERSION=v0.7.0"; \
+		exit 2; \
+	fi; \
+	for c in $(CONSUMERS); do \
+		[ -f "$$c/lefthook.yml" ] || continue; \
+		echo ""; \
+		echo "==> $$c"; \
+		sed -i.bak 's|ref: v[0-9][0-9.]*|ref: $(VERSION)|' "$$c/lefthook.yml"; \
+		rm -f "$$c/lefthook.yml.bak"; \
+		w="$$c/.github/workflows/lefthook-validate.yml"; \
+		if [ -f "$$w" ]; then \
+			sed -i.bak 's|consumer-validate.yml@v[0-9][0-9.]*|consumer-validate.yml@$(VERSION)|' "$$w"; \
+			rm -f "$$w.bak"; \
+			if grep -qE 'consumer-validate.yml@[0-9a-f]{40}' "$$w"; then \
+				echo "  NOTE: the workflow pins a commit, not a tag — update it by hand"; \
+			fi; \
+		fi; \
+		git -C "$$c" diff --stat; \
 	done
