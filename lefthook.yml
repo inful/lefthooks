@@ -113,15 +113,28 @@ pre-commit:
     # whose queries live in internal/state/ - which is where sqlc keeps
     # them by convention - got no drift check at all, and the log line
     # said "skip" rather than "fail".
+    #
+    # The generated code is produced in a copy of the index and the copy
+    # is compared with the index. Generating in the working tree and
+    # diffing the working tree reported the edits of the developer as
+    # drift: an unrelated file that was edited but not staged was enough
+    # to fail the commit.
 
     sqlc-check:
       glob: "**/*.sql"
       run: |
         if [ -f sqlc.yaml ]; then
-          sqlc generate
-          if ! git diff --exit-code -- . >/dev/null; then
+          TREE=$(mktemp -d)
+          trap 'rm -rf "${TREE}"' EXIT
+          git checkout-index --all --prefix="${TREE}/"
+          [ -f "${TREE}/sqlc.yaml" ] || cp sqlc.yaml "${TREE}/sqlc.yaml"
+          ( cd "${TREE}" && sqlc generate )
+          # The second column of the porcelain status is the state of the
+          # tree against the index: the generated code that differs from
+          # the code that is about to be committed.
+          if git --no-optional-locks --work-tree="${TREE}" status --porcelain | grep -qE '^.[^ ]'; then
             echo "sqlc generated code is out of date — run 'sqlc generate' and commit the result." >&2
-            git diff --stat -- .
+            git --no-optional-locks --work-tree="${TREE}" status --porcelain >&2
             exit 1
           fi
         else
