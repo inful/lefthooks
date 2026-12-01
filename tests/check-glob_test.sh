@@ -73,23 +73,33 @@ for entry in "${HOOKS[@]}"; do
     PASS=$((PASS + 1))
 done
 
-# docbuilder-lint has a list of globs instead of one, and every one of
-# them has to match at any depth.
-docbuilder_globs="$(awk '
-    $0 ~ /^    docbuilder-lint:$/ { inhook = 1; next }
-    inhook && /^    [a-zA-Z0-9_-]+:/ { inhook = 0 }
-    inhook && /^        - "/ {
-        line = $0
-        sub(/^[[:space:]]*-[[:space:]]*"/, "", line)
-        sub(/"[[:space:]]*$/, "", line)
-        print line
-    }
-' "${CONFIG}")"
+# The hooks with a list of globs instead of one. Every glob in the list
+# has to match at any depth.
+LIST_HOOKS=(docbuilder-lint shellcheck hadolint)
 
-if [[ -z "${docbuilder_globs}" ]]; then
-    echo "  FAIL: docbuilder-lint has no globs" >&2
-    FAIL=$((FAIL + 1))
-else
+# list_globs_of prints the globs of the hook named $1, one per line.
+list_globs_of() {
+    local hook="$1"
+    awk -v hook="${hook}" '
+        $0 ~ "^    " hook ":$" { inhook = 1; next }
+        inhook && /^    [a-zA-Z0-9_-]+:/ { inhook = 0 }
+        inhook && /^        - "/ {
+            line = $0
+            sub(/^[[:space:]]*-[[:space:]]*"/, "", line)
+            sub(/"[[:space:]]*$/, "", line)
+            print line
+        }
+    ' "${CONFIG}"
+}
+
+for hook in "${LIST_HOOKS[@]}"; do
+    globs="$(list_globs_of "${hook}")"
+    if [[ -z "${globs}" ]]; then
+        echo "  FAIL: ${hook} has no globs" >&2
+        FAIL=$((FAIL + 1))
+        continue
+    fi
+
     bad=""
     while read -r glob; do
         [[ -z "${glob}" ]] && continue
@@ -102,17 +112,17 @@ else
         if [[ "${glob}" != "**/"* ]]; then
             bad="${bad} ${glob}"
         fi
-    done <<< "${docbuilder_globs}"
+    done <<< "${globs}"
 
     if [[ -n "${bad}" ]]; then
-        echo "  FAIL: docbuilder-lint is gated on${bad}, want every glob to be **/*" >&2
+        echo "  FAIL: ${hook} is gated on${bad}, want every glob to be **/*" >&2
         echo "        a file in a package directory would skip the hook in silence" >&2
         FAIL=$((FAIL + 1))
-    else
-        echo "  ok: docbuilder-lint is gated on $(echo "${docbuilder_globs}" | tr '\n' ' ')"
-        PASS=$((PASS + 1))
+        continue
     fi
-fi
+    echo "  ok: ${hook} is gated on $(echo "${globs}" | tr '\n' ' ')"
+    PASS=$((PASS + 1))
+done
 
 echo
 echo "  ${PASS} passed, ${FAIL} failed"

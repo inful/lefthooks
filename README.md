@@ -39,14 +39,12 @@ them. The hook looks installed and runs nothing, and the log line says
 "skip" rather than "fail".
 
 The Go hooks use `**/*.go`, the Markdown hooks use `**/*.md`, the sqlc
-hook uses `**/*.sql`.
+hook uses `**/*.sql`, `shellcheck` uses `**/*.sh` and `hadolint` uses
+`**/Dockerfile`.
 
-The `shellcheck` and `hadolint` hooks still use `*.sh` and `Dockerfile`,
-which have the same limitation: a script in `bin/` or a Dockerfile in a
-subdirectory is not checked. They are left alone here because
-`hadolint` names one file rather than a type, and widening it changes
-what runs in every consumer with a Dockerfile somewhere; that deserves
-its own change, with its own evidence.
+`actionlint` is the exception, and deliberately so: it names the one
+directory its files live in — `.github/workflows/` — rather than a file
+type, so its glob is already a path.
 
 The file-wide hooks that mean "any staged file" use `**/*`.
 
@@ -181,8 +179,8 @@ brew install lefthook go
 brew install golangci-lint        # golangci-lint hook (Go)
 brew install markdownlint-cli     # markdownlint hook
 brew install sqlc                 # sqlc-check hook (when sqlc.yaml present)
-brew install shellcheck           # shellcheck hook (when *.sh staged)
-brew install hadolint             # hadolint hook (when Dockerfile staged)
+brew install shellcheck           # shellcheck hook (when **/*.sh staged)
+brew install hadolint             # hadolint hook (when **/Dockerfile staged)
 brew install actionlint           # actionlint hook (when .github/workflows/ exists)
 
 # Spell / secrets — both have low false-positive rates; recommended
