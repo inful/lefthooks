@@ -52,14 +52,22 @@ The file-wide hooks that mean "any staged file" use `**/*`.
 
 | Hook | Stage | Precondition | Action |
 |------|-------|--------------|--------|
-| `gofmt` | pre-commit | `**/*.go` staged, `gofmt` installed, `go.mod` present | Check formatting; auto-stage fixes |
+| `gofmt` | pre-commit | `**/*.go` staged, `gofmt` installed, `go.mod` present | Fix formatting and stage the result |
 | `govet` | pre-commit | `**/*.go` staged, `go` installed, `go.mod` present | Run `go vet ./...` |
-| `golangci-lint` | pre-commit | `**/*.go` staged, `golangci-lint` installed | Run lint suite |
+| `golangci-lint` | pre-commit | `**/*.go` staged, `golangci-lint` installed, `go.mod` present | Run lint suite |
 | `go-test` | pre-commit | `**/*.go` staged, `go` installed, `go.mod` present | Run short race tests |
 | `govulncheck` | pre-commit | `**/*.go` staged, `govulncheck` installed, `go.mod` present | Scan source for known vulns in transitive deps (`-mode=source`) |
 | `markdownlint` | pre-commit | `**/*.md` staged, `markdownlint` installed | Lint markdown |
 | `sqlc-check` | pre-commit | `**/*.sql` staged, `sqlc` installed, `sqlc.yaml` present | Verify generated code is up to date |
 | `docbuilder-lint` | pre-commit | `**/*.md` / image assets staged, docbuilder binary on PATH OR local `cmd/docbuilder` fallback in `go.mod` | Lint the documentation tree that is about to be committed via `docbuilder lint` |
+| `typos` | pre-commit | any file staged, `typos` installed | Spell-check the staged files |
+| `gitleaks` | pre-commit | any file staged, `gitleaks` installed | Secret detection on the staged diff (needs gitleaks 8.19 or newer) |
+| `shellcheck` | pre-commit | `**/*.sh` / `.bash` / `.zsh` / `.ksh` staged, `shellcheck` installed | Lint the staged shell scripts |
+| `hadolint` | pre-commit | `**/Dockerfile` staged, `hadolint` installed | Lint the staged Dockerfiles |
+| `actionlint` | pre-commit | `.github/workflows/*.yml` staged, `actionlint` installed | Validate the GitHub Actions workflows |
+| `check-merge-conflicts` | pre-commit | any file staged | Block unresolved merge-conflict markers |
+| `check-trailing-whitespace` | pre-commit | any file staged | Block trailing spaces and tabs |
+| `check-large-files` | pre-commit | any file staged | Block files larger than 5 MB |
 | `check-conventional-commit.sh` | commit-msg | always | Validate Conventional Commits format |
 | `go-test-race` | pre-push | `go` installed, `go.mod` present | Run full race tests |
 | `golangci-lint` | pre-push | `go` installed, `go.mod` present | Lint with longer timeout |
@@ -110,7 +118,7 @@ min_version: 2.1.0
 
 remotes:
   - git_url: https://github.com/inful/lefthooks.git
-    ref: v0.2.0
+    ref: v0.6.0
     configs:
       - lefthook.yml
 ```
@@ -153,7 +161,8 @@ stay local.
 
 ## Repo requirements for developers
 
-- lefthook `>= 2.1.0` (matches `min_version` in `lefthook.yml`).
+- lefthook `>= 2.1.0` (matches `min_version` in `lefthook.yml`). `make test`
+  runs the hooks in a throw-away repository, so it needs lefthook on PATH.
 - For Go projects: a working `go` toolchain and (optionally)
   `golangci-lint`.
 - For Markdown projects: optionally `markdownlint-cli`.
@@ -226,6 +235,10 @@ go install github.com/rhysd/actionlint/cmd/actionlint@latest
 go install github.com/hadolint/hadolint@latest
 ```
 
+The `gitleaks` hook uses `gitleaks git --pre-commit`, which needs
+gitleaks 8.19 or newer; the `protect` command it replaced was removed
+from the tool.
+
 ### Self-gating semantics
 
 After running `lefthook install` on a consumer, every hook whose tool
@@ -245,8 +258,9 @@ This repo ships two GitHub Actions workflows under `.github/workflows/`:
 
 - **`ci.yml`** — runs on every push and PR to `main`. Installs
   lefthook via `go install`, then runs `make test`, `make validate`,
-  and `make dump`. Catches regressions in the commit-msg script and
-  YAML / schema errors in `lefthook.yml`.
+  and `make dump`. `make test` runs the commit-msg suite, the glob
+  assertions and the hooks themselves in a throw-away repository;
+  `validate` and `dump` catch YAML / schema errors in `lefthook.yml`.
 
 - **`consumer-validate.yml`** — a **reusable workflow** (`workflow_call`
   trigger). Installs lefthook and runs `lefthook validate` against
@@ -289,7 +303,9 @@ This repo ships two GitHub Actions workflows under `.github/workflows/`:
 │   └── commit-msg/
 │       └── check-conventional-commit.sh       # canonical commit-msg validator
 └── tests/
-    └── check-conventional-commit_test.sh      # 16-case test suite
+    ├── check-conventional-commit_test.sh      # 16-case test suite
+    ├── check-glob_test.sh                     # the globs of every hook
+    └── check-hooks_test.sh                    # the hooks, run in a temp repo
 ```
 
 The `.lefthook/` directory is lefthook's default `source_dir`. The

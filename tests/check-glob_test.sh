@@ -10,8 +10,8 @@
 # The hooks that mean "a file of this kind, wherever it is" must be
 # gated on "**/*".
 #
-# Each case reads the glob of one hook out of the config and asserts it
-# matches at any depth. The test exits non-zero on the first failure.
+# Each case reads the globs of one hook out of the config and asserts
+# them. The test exits non-zero if any case fails.
 #
 # Run from the repo root:
 #   tests/check-glob_test.sh
@@ -36,25 +36,38 @@ HOOKS=(
     "govet:**/*.go"
     "golangci-lint:**/*.go"
     "go-test:**/*.go"
+    "govulncheck:**/*.go"
     "markdownlint:**/*.md"
     "sqlc-check:**/*.sql"
+    "typos:**/*"
+    "gitleaks:**/*"
+    "check-merge-conflicts:**/*"
+    "check-trailing-whitespace:**/*"
+    "check-large-files:**/*"
 )
 
-# glob_of prints the glob of the hook named $1.
-glob_of() {
+# globs_of prints the globs of the hook named $1, one per line. It reads
+# both shapes a glob can have: a single value ("glob: **/*.go") and a
+# list ("- \"**/*.go\"").
+globs_of() {
     local hook="$1"
     awk -v hook="${hook}" '
         # The command block starts at "    <hook>:" and ends at the next
         # command or section of the same level.
         $0 ~ "^    " hook ":$" { inhook = 1; next }
         inhook && /^    [a-zA-Z0-9_-]+:/ { inhook = 0 }
-        inhook && /glob:/ {
+        inhook && /^      glob:/ {
             line = $0
             sub(/^.*glob:[[:space:]]*/, "", line)
             gsub(/"/, "", line)
             sub(/[[:space:]]*$/, "", line)
+            if (line != "") print line
+        }
+        inhook && /^        - "/ {
+            line = $0
+            sub(/^[[:space:]]*-[[:space:]]*"/, "", line)
+            sub(/"[[:space:]]*$/, "", line)
             print line
-            exit
         }
     ' "${CONFIG}"
 }
@@ -62,7 +75,7 @@ glob_of() {
 for entry in "${HOOKS[@]}"; do
     hook="${entry%%:*}"
     want="${entry##*:}"
-    got="$(glob_of "${hook}")"
+    got="$(globs_of "${hook}")"
     if [[ "${got}" != "${want}" ]]; then
         echo "  FAIL: ${hook} is gated on '${got:-nothing}', want '${want}'" >&2
         echo "        a file in a package directory would skip the hook in silence" >&2
@@ -77,23 +90,8 @@ done
 # has to match at any depth.
 LIST_HOOKS=(docbuilder-lint shellcheck hadolint)
 
-# list_globs_of prints the globs of the hook named $1, one per line.
-list_globs_of() {
-    local hook="$1"
-    awk -v hook="${hook}" '
-        $0 ~ "^    " hook ":$" { inhook = 1; next }
-        inhook && /^    [a-zA-Z0-9_-]+:/ { inhook = 0 }
-        inhook && /^        - "/ {
-            line = $0
-            sub(/^[[:space:]]*-[[:space:]]*"/, "", line)
-            sub(/"[[:space:]]*$/, "", line)
-            print line
-        }
-    ' "${CONFIG}"
-}
-
 for hook in "${LIST_HOOKS[@]}"; do
-    globs="$(list_globs_of "${hook}")"
+    globs="$(globs_of "${hook}")"
     if [[ -z "${globs}" ]]; then
         echo "  FAIL: ${hook} has no globs" >&2
         FAIL=$((FAIL + 1))
@@ -117,6 +115,35 @@ for hook in "${LIST_HOOKS[@]}"; do
     if [[ -n "${bad}" ]]; then
         echo "  FAIL: ${hook} is gated on${bad}, want every glob to be **/*" >&2
         echo "        a file in a package directory would skip the hook in silence" >&2
+        FAIL=$((FAIL + 1))
+        continue
+    fi
+    echo "  ok: ${hook} is gated on $(echo "${globs}" | tr '\n' ' ')"
+    PASS=$((PASS + 1))
+done
+
+# The hooks that name a directory instead of a file type. Their globs are
+# paths, and they have to stay inside the directory they name.
+PATH_HOOKS=(actionlint)
+
+for hook in "${PATH_HOOKS[@]}"; do
+    globs="$(globs_of "${hook}")"
+    if [[ -z "${globs}" ]]; then
+        echo "  FAIL: ${hook} has no globs" >&2
+        FAIL=$((FAIL + 1))
+        continue
+    fi
+
+    bad=""
+    while read -r glob; do
+        [[ -z "${glob}" ]] && continue
+        if [[ "${glob}" != ".github/workflows/"* ]]; then
+            bad="${bad} ${glob}"
+        fi
+    done <<< "${globs}"
+
+    if [[ -n "${bad}" ]]; then
+        echo "  FAIL: ${hook} is gated on${bad}, want every glob to be .github/workflows/*" >&2
         FAIL=$((FAIL + 1))
         continue
     fi

@@ -45,7 +45,11 @@ pre-commit:
 
     gofmt:
       glob: "**/*.go"
-      run: gofmt -l {staged_files} | (! grep .)
+      # gofmt -w rewrites the file and prints its name. lefthook stages
+      # the names the command printed (stage_fixed), so the fix lands in
+      # the commit instead of blocking it. `gofmt -l` would only list
+      # the file and stage it unchanged.
+      run: gofmt -w {staged_files}
       stage_fixed: true
       skip:
         - run: "! command -v gofmt"
@@ -63,6 +67,7 @@ pre-commit:
       run: golangci-lint run --timeout 5m ./...
       skip:
         - run: "! command -v golangci-lint"
+        - run: "test ! -f go.mod"
 
     go-test:
       glob: "**/*.go"
@@ -119,6 +124,10 @@ pre-commit:
     # diffing the working tree reported the edits of the developer as
     # drift: an unrelated file that was edited but not staged was enough
     # to fail the commit.
+    #
+    # A failed "sqlc generate" is a failure of the check, not a pass:
+    # a query that does not compile leaves the tree unchanged, and an
+    # unchanged tree looks like "no drift".
 
     sqlc-check:
       glob: "**/*.sql"
@@ -127,8 +136,18 @@ pre-commit:
           TREE=$(mktemp -d)
           trap 'rm -rf "${TREE}"' EXIT
           git checkout-index --all --prefix="${TREE}/"
-          [ -f "${TREE}/sqlc.yaml" ] || cp sqlc.yaml "${TREE}/sqlc.yaml"
-          ( cd "${TREE}" && sqlc generate )
+          # sqlc.yaml has to be committed: the copy of the tree is
+          # compared with the index, and a sqlc.yaml that is not in the
+          # index would be an untracked file in the copy, which the
+          # comparison reports as a difference that is not drift.
+          if [ ! -f "${TREE}/sqlc.yaml" ]; then
+            echo "sqlc.yaml is not committed — skipping"
+            exit 0
+          fi
+          ( cd "${TREE}" && sqlc generate ) || {
+            echo "sqlc generate failed — the queries do not compile" >&2
+            exit 1
+          }
           # The second column of the porcelain status is the state of the
           # tree against the index: the generated code that differs from
           # the code that is about to be committed.
@@ -180,7 +199,10 @@ pre-commit:
           # here because the lint runs in a copy of the tree, not in the
           # repository itself.
           DOCBUILDER="${WORK_DIR}/docbuilder"
-          go build -o "${DOCBUILDER}" ./cmd/docbuilder || exit 0
+          go build -o "${DOCBUILDER}" ./cmd/docbuilder || {
+            echo "docbuilder build failed — the documentation lint is skipped" >&2
+            exit 0
+          }
         else
           exit 0   # silently skip; no docbuilder available
         fi
@@ -215,7 +237,9 @@ pre-commit:
 
     gitleaks:
       glob: "**/*"
-      run: gitleaks protect --staged --redact
+      # `gitleaks protect` was deprecated in gitleaks 8.19.0 in favour of
+      # `gitleaks git --pre-commit`.
+      run: gitleaks git --pre-commit --staged --redact
       skip:
         - run: "! command -v gitleaks"
 
@@ -270,13 +294,17 @@ pre-commit:
         - run: "! command -v hadolint"
 
     # ─── Inline: merge-conflict markers ───────────────────────────────────
-    # Blocks commits with unresolved <<<<<<< / ======= / >>>>>>> markers.
+    # Blocks commits with unresolved <<<<<<< / >>>>>>> markers.
     # No external tool needed.
+    #
+    # The "=======" line of a conflict is not matched: a line of seven
+    # "=" is a setext heading in Markdown, and a conflict always has the
+    # "<<<<<<<" and the ">>>>>>>" lines as well.
 
     check-merge-conflicts:
       glob: "**/*"
       run: |
-        matches=$(grep -lE '^(<<<<<<<|=======$|>>>>>>>)' {staged_files} 2>/dev/null || true)
+        matches=$(grep -lE '^(<<<<<<<|>>>>>>>)' {staged_files} 2>/dev/null || true)
         if [ -n "$matches" ]; then
           echo "ERROR: staged files contain unresolved merge conflict markers:" >&2
           echo "$matches" >&2
@@ -287,11 +315,15 @@ pre-commit:
     # Blocks commits with lines ending in spaces or tabs. Skip binary-ish
     # extensions (image, video, audio, archive) since trailing bytes there
     # are legitimate.
+    #
+    # The pattern is [[:blank:]] (space and tab) and not [[:space:]]: a
+    # file with CRLF line endings ends every line with a carriage return,
+    # and that is not trailing whitespace.
 
     check-trailing-whitespace:
       glob: "**/*"
       run: |
-        matches=$(grep -lE '[[:space:]]+$' \
+        matches=$(grep -lE '[[:blank:]]+$' \
           --include='*.go' --include='*.md' --include='*.txt' \
           --include='*.yml' --include='*.yaml' --include='*.json' \
           --include='*.toml' --include='*.sh' --include='*.bash' \
@@ -304,7 +336,7 @@ pre-commit:
         if [ -n "$matches" ]; then
           echo "ERROR: trailing whitespace in:" >&2
           echo "$matches" >&2
-          echo "Fix with: sed -i '' 's/[[:space:]]*\$//' <file>" >&2
+          echo "Fix with: sed -i '' 's/[[:blank:]]*\$//' <file>" >&2
           exit 1
         fi
 
@@ -316,24 +348,15 @@ pre-commit:
       glob: "**/*"
       run: |
         threshold=$((5 * 1024 * 1024))   # 5 MB
-        bad=$(mktemp)
-        # `git diff --name-only` is one file per line (newlines in filenames
-        # are pathological and rare; rare enough that a line-based scan is
-        # good enough for the common case).
-        git diff --cached --name-only | while IFS= read -r f; do
+        for f in {staged_files}; do
           [ -f "$f" ] || continue
           size=$(wc -c < "$f")
           if [ "$size" -gt "$threshold" ]; then
             mb=$(( size / 1024 / 1024 ))
             echo "ERROR: $f is ${mb} MB — exceeds 5 MB limit. Use git-lfs or store externally." >&2
-            echo "$f" >> "$bad"
+            exit 1
           fi
         done
-        if [ -s "$bad" ]; then
-          rm -f "$bad"
-          exit 1
-        fi
-        rm -f "$bad"
 
 # ────────────────────────────────────────────────────────────────────────────
 # commit-msg: validate the commit message format.
