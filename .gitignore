@@ -1,7 +1,5 @@
-# Lefthook's local-only override directory.
-# Repos that `remotes:`-import this config can drop `lefthook-local.yml`
-# here to override individual hooks; that file should not be committed.
-.lefthook-local/
-
-# lefthook install writes symlinks here.
-# Never the artifact itself (cross-machine); returned paths are server-local.
+# Lefthook's local-only override file.
+# Repos that `remotes:`-import this config can drop a `lefthook-local.yml`
+# next to their `lefthook.yml` to override individual hooks; lefthook merges
+# it last. It is a developer's own file and must not be committed.
+lefthook-local.yml
