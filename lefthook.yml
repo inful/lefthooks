@@ -30,6 +30,14 @@ glob_matcher: doublestar
 # pre-commit: cheap, fast, parallel. Per-staged-file checks.
 # ────────────────────────────────────────────────────────────────────────────
 pre-commit:
+  # Lefthook saves the unstaged changes before the hooks run, and that
+  # needs a commit to save them to. In a repository without a commit it
+  # fails ("Failed to save unstaged changes: exit status 128") and takes
+  # the whole hook with it, so the first commit of a new repository would
+  # be impossible. The hooks of the first commit do not run; the ones of
+  # the commit-msg hook do.
+  skip:
+    - run: 'test -z "$(git rev-parse --verify HEAD 2>/dev/null)"'
   parallel: true
   commands:
     # ─── Go ───────────────────────────────────────────────────────────────
@@ -42,6 +50,12 @@ pre-commit:
     # pkg/ - so "*.go" made these four hooks skip in silence on every
     # commit that touched a Go file. The hooks looked installed and ran
     # nothing. "**/*.go" matches at any depth, and the root as well.
+    #
+    # The tools that judge the whole module (go vet, golangci-lint, go
+    # test) run in a copy of the index, so they judge the state that is
+    # committed. In the working tree they would see the edits of the
+    # developer, and a file that is half written would refuse a commit
+    # that has nothing to do with it.
 
     gofmt:
       glob: "**/*.go"
@@ -49,6 +63,11 @@ pre-commit:
       # the names the command printed (stage_fixed), so the fix lands in
       # the commit instead of blocking it. `gofmt -l` would only list
       # the file and stage it unchanged.
+      #
+      # The fix is staged when the working tree and the index agree. If
+      # they do not, lefthook keeps the edits of the developer and
+      # leaves the fix unstaged: it says "Stage all changes with `git
+      # add -A` and try again".
       run: gofmt -w {staged_files}
       stage_fixed: true
       skip:
@@ -57,43 +76,53 @@ pre-commit:
 
     govet:
       glob: "**/*.go"
-      run: go vet ./...
+      run: |
+        TREE=$(mktemp -d)
+        trap 'rm -rf "${TREE}"' EXIT
+        git checkout-index --all --prefix="${TREE}/"
+        ( cd "${TREE}" && go vet ./... )
       skip:
         - run: "! command -v go"
         - run: "test ! -f go.mod"
 
     golangci-lint:
       glob: "**/*.go"
-      run: golangci-lint run --timeout 5m ./...
+      run: |
+        TREE=$(mktemp -d)
+        trap 'rm -rf "${TREE}"' EXIT
+        git checkout-index --all --prefix="${TREE}/"
+        ( cd "${TREE}" && golangci-lint run --timeout 5m ./... )
       skip:
         - run: "! command -v golangci-lint"
         - run: "test ! -f go.mod"
 
     go-test:
       glob: "**/*.go"
-      run: go test -race -count=1 -short ./...
+      run: |
+        TREE=$(mktemp -d)
+        trap 'rm -rf "${TREE}"' EXIT
+        git checkout-index --all --prefix="${TREE}/"
+        ( cd "${TREE}" && go test -race -count=1 -short ./... )
       skip:
         - run: "! command -v go"
         - run: "test ! -f go.mod"
 
     # ─── Go: govulncheck ──────────────────────────────────────────────────
-    # Scans Go source for known vulnerabilities in transitive
-    # dependencies. Source: https://pkg.go.dev/golang.org/x/vuln/cmd/govulncheck
+    # The scan of the source for known vulnerabilities in transitive
+    # dependencies is in pre-push: it downloads the database of
+    # vuln.go.dev, and it exits with the same code when the database
+    # cannot be fetched as when it finds a vulnerability. In pre-commit
+    # that refused every commit of a developer without a network.
+    #
+    # Source: https://pkg.go.dev/golang.org/x/vuln/cmd/govulncheck
     # Install: go install golang.org/x/vuln/cmd/govulncheck@latest
     #
     # -mode=source is faster than full mode (no binary compilation)
-    # and is the recommended mode for pre-commit. It reports only
-    # vulnerabilities that are actually reachable from the source
-    # code at the call-site level — false positives from a pure
-    # dependency list scan are filtered out. CI may want to run
-    # full mode separately for a deeper scan.
-
-    govulncheck:
-      glob: "**/*.go"
-      run: govulncheck -mode=source ./...
-      skip:
-        - run: "! command -v govulncheck"
-        - run: "test ! -f go.mod"
+    # and is the recommended mode. It reports only vulnerabilities that
+    # are actually reachable from the source code at the call-site
+    # level — false positives from a pure dependency list scan are
+    # filtered out. CI may want to run full mode separately for a
+    # deeper scan.
 
     # ─── Markdown ─────────────────────────────────────────────────────────
     # Runs only when *.md files are staged.
@@ -133,19 +162,21 @@ pre-commit:
       glob: "**/*.sql"
       run: |
         if [ -f sqlc.yaml ]; then
-          TREE=$(mktemp -d)
-          trap 'rm -rf "${TREE}"' EXIT
-          git checkout-index --all --prefix="${TREE}/"
           # sqlc.yaml has to be committed: the copy of the tree is
           # compared with the index, and a sqlc.yaml that is not in the
           # index would be an untracked file in the copy, which the
-          # comparison reports as a difference that is not drift.
-          if [ ! -f "${TREE}/sqlc.yaml" ]; then
+          # comparison reports as a difference that is not drift. The
+          # check comes before the copy, so a repository without a
+          # committed sqlc.yaml does not copy itself on every commit.
+          if ! git ls-files --error-unmatch sqlc.yaml >/dev/null 2>&1; then
             echo "sqlc.yaml is not committed — skipping"
             exit 0
           fi
+          TREE=$(mktemp -d)
+          trap 'rm -rf "${TREE}"' EXIT
+          git checkout-index --all --prefix="${TREE}/"
           ( cd "${TREE}" && sqlc generate ) || {
-            echo "sqlc generate failed — the queries do not compile" >&2
+            echo "sqlc generate failed — the queries do not compile, or a file it needs is not committed" >&2
             exit 1
           }
           # The second column of the porcelain status is the state of the
@@ -278,7 +309,7 @@ pre-commit:
       glob:
         - ".github/workflows/*.yml"
         - ".github/workflows/*.yaml"
-      run: actionlint
+      run: actionlint {staged_files}
       skip:
         - run: "! command -v actionlint"
         - run: "test ! -d .github/workflows"
@@ -305,14 +336,16 @@ pre-commit:
     # Blocks commits with unresolved <<<<<<< / >>>>>>> markers.
     # No external tool needed.
     #
-    # The "=======" line of a conflict is not matched: a line of seven
+    # The markers are matched with the space and the name that git writes
+    # after them, so a document that shows a conflict is not refused. The
+    # "=======" line of a conflict is not matched at all: a line of seven
     # "=" is a setext heading in Markdown, and a conflict always has the
     # "<<<<<<<" and the ">>>>>>>" lines as well.
 
     check-merge-conflicts:
       glob: "**/*"
       run: |
-        matches=$(grep -lE '^(<<<<<<<|>>>>>>>)' {staged_files} 2>/dev/null || true)
+        matches=$(grep -lE '^(<<<<<<<|>>>>>>>) ' {staged_files} 2>/dev/null || true)
         if [ -n "$matches" ]; then
           echo "ERROR: staged files contain unresolved merge conflict markers:" >&2
           echo "$matches" >&2
@@ -320,9 +353,12 @@ pre-commit:
         fi
 
     # ─── Inline: trailing whitespace ───────────────────────────────────────
-    # Blocks commits with lines ending in spaces or tabs. Skip binary-ish
-    # extensions (image, video, audio, archive) since trailing bytes there
-    # are legitimate.
+    # Blocks commits with lines ending in spaces or tabs.
+    #
+    # The binary types are skipped: trailing bytes there are legitimate.
+    # The text types are not listed, so a file of a language that is not
+    # in a list is checked too. A list of text types had left .sql,
+    # .xml, .rb and every other language out of the check.
     #
     # The pattern is [[:blank:]] (space and tab) and not [[:space:]]: a
     # file with CRLF line endings ends every line with a carriage return,
@@ -332,14 +368,13 @@ pre-commit:
       glob: "**/*"
       run: |
         matches=$(grep -lE '[[:blank:]]+$' \
-          --include='*.go' --include='*.md' --include='*.txt' \
-          --include='*.yml' --include='*.yaml' --include='*.json' \
-          --include='*.toml' --include='*.sh' --include='*.bash' \
-          --include='*.py' --include='*.rs' --include='*.ts' \
-          --include='*.js' --include='*.tsx' --include='*.jsx' \
-          --include='*.html' --include='*.css' --include='Makefile' \
-          --include='*.mk' --include='Dockerfile*' --include='*.cfg' \
-          --include='*.ini' \
+          --exclude='*.png' --exclude='*.jpg' --exclude='*.jpeg' \
+          --exclude='*.gif' --exclude='*.svg' --exclude='*.ico' \
+          --exclude='*.webp' --exclude='*.bmp' --exclude='*.pdf' \
+          --exclude='*.zip' --exclude='*.tar' --exclude='*.gz' \
+          --exclude='*.tgz' --exclude='*.woff' --exclude='*.woff2' \
+          --exclude='*.ttf' --exclude='*.eot' --exclude='*.mp3' \
+          --exclude='*.mp4' --exclude='*.mov' --exclude='*.wasm' \
           {staged_files} 2>/dev/null || true)
         if [ -n "$matches" ]; then
           echo "ERROR: trailing whitespace in:" >&2
@@ -356,15 +391,14 @@ pre-commit:
       glob: "**/*"
       run: |
         threshold=$((5 * 1024 * 1024))   # 5 MB
-        for f in {staged_files}; do
-          [ -f "$f" ] || continue
-          size=$(wc -c < "$f")
-          if [ "$size" -gt "$threshold" ]; then
-            mb=$(( size / 1024 / 1024 ))
-            echo "ERROR: $f is ${mb} MB — exceeds 5 MB limit. Use git-lfs or store externally." >&2
-            exit 1
-          fi
-        done
+        # One wc and one awk for all the files: a process per file would
+        # be slow for a commit that touches thousands of them.
+        big=$(wc -c -- {staged_files} 2>/dev/null | awk -v t="${threshold}" \
+          '$1 > t { print "ERROR: " $2 " is " int($1/1024/1024) " MB — exceeds 5 MB limit. Use git-lfs or store externally." }')
+        if [ -n "${big}" ]; then
+          echo "${big}" >&2
+          exit 1
+        fi
 
 # ────────────────────────────────────────────────────────────────────────────
 # commit-msg: validate the commit message format.
@@ -400,4 +434,16 @@ pre-push:
         fi
       skip:
         - run: "! command -v go"
+        - run: "test ! -f go.mod"
+
+    govulncheck:
+      # The scan of the source for known vulnerabilities in transitive
+      # dependencies. It is here and not in pre-commit because it needs
+      # the database of vuln.go.dev, and it exits with the same code when
+      # the database cannot be fetched as when it finds a vulnerability:
+      # in pre-commit that refused every commit of a developer without a
+      # network.
+      run: govulncheck -mode=source ./...
+      skip:
+        - run: "! command -v govulncheck"
         - run: "test ! -f go.mod"
