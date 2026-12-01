@@ -1,0 +1,115 @@
+#!/usr/bin/env bash
+# tests/check-glob_test.sh
+#
+# Shell-level test for the globs of the central lefthook.yml.
+#
+# The config sets `glob_matcher: doublestar`, so `*` does not cross a
+# directory boundary. A hook gated on "*.go" therefore matches a file in
+# the repository root only, and skips in silence on every consumer that
+# keeps its files in a package directory - which is nearly all of them.
+# The hooks that mean "a file of this kind, wherever it is" must be
+# gated on "**/*".
+#
+# Each case reads the glob of one hook out of the config and asserts it
+# matches at any depth. The test exits non-zero on the first failure.
+#
+# Run from the repo root:
+#   tests/check-glob_test.sh
+#   make test
+
+set -euo pipefail
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+CONFIG="${REPO_ROOT}/lefthook.yml"
+
+if [[ ! -f "${CONFIG}" ]]; then
+    echo "FAIL: ${CONFIG} does not exist" >&2
+    exit 1
+fi
+
+PASS=0
+FAIL=0
+
+# The hooks with one glob, and the glob each of them must have.
+HOOKS=(
+    "gofmt:**/*.go"
+    "govet:**/*.go"
+    "golangci-lint:**/*.go"
+    "go-test:**/*.go"
+    "markdownlint:**/*.md"
+)
+
+# glob_of prints the glob of the hook named $1.
+glob_of() {
+    local hook="$1"
+    awk -v hook="${hook}" '
+        # The command block starts at "    <hook>:" and ends at the next
+        # command or section of the same level.
+        $0 ~ "^    " hook ":$" { inhook = 1; next }
+        inhook && /^    [a-zA-Z0-9_-]+:/ { inhook = 0 }
+        inhook && /glob:/ {
+            line = $0
+            sub(/^.*glob:[[:space:]]*/, "", line)
+            gsub(/"/, "", line)
+            sub(/[[:space:]]*$/, "", line)
+            print line
+            exit
+        }
+    ' "${CONFIG}"
+}
+
+for entry in "${HOOKS[@]}"; do
+    hook="${entry%%:*}"
+    want="${entry##*:}"
+    got="$(glob_of "${hook}")"
+    if [[ "${got}" != "${want}" ]]; then
+        echo "  FAIL: ${hook} is gated on '${got:-nothing}', want '${want}'" >&2
+        echo "        a file in a package directory would skip the hook in silence" >&2
+        FAIL=$((FAIL + 1))
+        continue
+    fi
+    echo "  ok: ${hook} is gated on '${got}'"
+    PASS=$((PASS + 1))
+done
+
+# docbuilder-lint has a list of globs instead of one, and every one of
+# them has to match at any depth.
+docbuilder_globs="$(awk '
+    $0 ~ /^    docbuilder-lint:$/ { inhook = 1; next }
+    inhook && /^    [a-zA-Z0-9_-]+:/ { inhook = 0 }
+    inhook && /^        - "/ {
+        line = $0
+        sub(/^[[:space:]]*-[[:space:]]*"/, "", line)
+        sub(/"[[:space:]]*$/, "", line)
+        print line
+    }
+' "${CONFIG}")"
+
+if [[ -z "${docbuilder_globs}" ]]; then
+    echo "  FAIL: docbuilder-lint has no globs" >&2
+    FAIL=$((FAIL + 1))
+else
+    bad=""
+    while read -r glob; do
+        [[ -z "${glob}" ]] && continue
+        if [[ "${glob}" != **/* ]]; then
+            bad="${bad} ${glob}"
+        fi
+    done <<< "${docbuilder_globs}"
+
+    if [[ -n "${bad}" ]]; then
+        echo "  FAIL: docbuilder-lint is gated on${bad}, want every glob to be **/*" >&2
+        echo "        a file in a package directory would skip the hook in silence" >&2
+        FAIL=$((FAIL + 1))
+    else
+        echo "  ok: docbuilder-lint is gated on $(echo "${docbuilder_globs}" | tr '\n' ' ')"
+        PASS=$((PASS + 1))
+    fi
+fi
+
+echo
+echo "  ${PASS} passed, ${FAIL} failed"
+
+if [[ ${FAIL} -ne 0 ]]; then
+    exit 1
+fi

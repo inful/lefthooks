@@ -92,9 +92,14 @@ pre-commit:
 
     # ─── Markdown ─────────────────────────────────────────────────────────
     # Runs only when *.md files are staged.
+    #
+    # The glob is "**/*.md" and not "*.md": with the doublestar matcher,
+    # "*.md" matches a Markdown file in the repository ROOT only. A
+    # consumer whose Markdown lives in docs/ or site/ got no markdownlint
+    # at all, and the log line said "skip" rather than "fail".
 
     markdownlint:
-      glob: "*.md"
+      glob: "**/*.md"
       run: markdownlint {staged_files}
       skip:
         - run: "! command -v markdownlint"
@@ -125,16 +130,21 @@ pre-commit:
     # `go run ./cmd/docbuilder` in dev mode. Silently skips on consumers
     # where docbuilder isn't installed (or its shim is broken, e.g. a
     # mise shim with no pinned version) and no local fallback exists.
+    #
+    # The globs are "**/*" so a consumer whose documentation lives in a
+    # subdirectory gets it linted. The hook stages the to-be-committed
+    # version of each file into a temp tree that keeps the path
+    # structure, so the paths the linter sees are the real ones.
 
     docbuilder-lint:
       glob:
-        - "*.md"
-        - "*.markdown"
-        - "*.png"
-        - "*.jpg"
-        - "*.jpeg"
-        - "*.gif"
-        - "*.svg"
+        - "**/*.md"
+        - "**/*.markdown"
+        - "**/*.png"
+        - "**/*.jpg"
+        - "**/*.jpeg"
+        - "**/*.gif"
+        - "**/*.svg"
       run: |
         DOCBUILDER_CMD=""
         # Probe docbuilder: present AND responds without an error. Broken
