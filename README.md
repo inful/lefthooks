@@ -58,7 +58,7 @@ The file-wide hooks that mean "any staged file" use `**/*`.
 | `govulncheck` | pre-commit | `**/*.go` staged, `govulncheck` installed, `go.mod` present | Scan source for known vulns in transitive deps (`-mode=source`) |
 | `markdownlint` | pre-commit | `**/*.md` staged, `markdownlint` installed | Lint markdown |
 | `sqlc-check` | pre-commit | `*.sql` staged, `sqlc` installed, `sqlc.yaml` present | Verify generated code is up to date |
-| `docbuilder-lint` | pre-commit | `**/*.md` / image assets staged, docbuilder binary on PATH OR local `cmd/docbuilder` fallback in `go.mod` | Lint staged documentation tree via `docbuilder lint` |
+| `docbuilder-lint` | pre-commit | `**/*.md` / image assets staged, docbuilder binary on PATH OR local `cmd/docbuilder` fallback in `go.mod` | Lint the documentation tree that is about to be committed via `docbuilder lint` |
 | `check-conventional-commit.sh` | commit-msg | always | Validate Conventional Commits format |
 | `go-test-race` | pre-push | `go` installed, `go.mod` present | Run full race tests |
 | `golangci-lint` | pre-push | `go` installed, `go.mod` present | Lint with longer timeout |

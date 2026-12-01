@@ -132,9 +132,9 @@ pre-commit:
     # mise shim with no pinned version) and no local fallback exists.
     #
     # The globs are "**/*" so a consumer whose documentation lives in a
-    # subdirectory gets it linted. The hook stages the to-be-committed
-    # version of each file into a temp tree that keeps the path
-    # structure, so the paths the linter sees are the real ones.
+    # subdirectory gets it linted. The hook lints the tree that is about
+    # to be committed, so a file that links to a file of its own
+    # repository is not reported as a broken link.
 
     docbuilder-lint:
       glob:
@@ -146,30 +146,39 @@ pre-commit:
         - "**/*.gif"
         - "**/*.svg"
       run: |
-        DOCBUILDER_CMD=""
+        WORK_DIR=$(mktemp -d)
+        trap 'rm -rf "${WORK_DIR}"' EXIT
+
+        DOCBUILDER=""
         # Probe docbuilder: present AND responds without an error. Broken
         # shims (e.g. mise without a pinned version) print an error to
         # stderr but exit 0, so `command -v` alone isn't enough.
         if command -v docbuilder >/dev/null 2>&1 && \
            ! docbuilder --version 2>&1 | grep -qE '^(mise )?ERROR'; then
-          DOCBUILDER_CMD="docbuilder"
+          DOCBUILDER="docbuilder"
         elif [ -f go.mod ] && grep -q "docbuilder" go.mod && [ -d cmd/docbuilder ]; then
-          DOCBUILDER_CMD="go run ./cmd/docbuilder"
+          # Dev mode: the tool is built from this repository. It is built
+          # here because the lint runs in a copy of the tree, not in the
+          # repository itself.
+          DOCBUILDER="${WORK_DIR}/docbuilder"
+          go build -o "${DOCBUILDER}" ./cmd/docbuilder || exit 0
         else
           exit 0   # silently skip; no docbuilder available
         fi
 
-        TEMP_DIR=$(mktemp -d)
-        trap 'rm -rf "${TEMP_DIR}"' EXIT
-
-        # Stage the to-be-committed versions of each file (preserving path
-        # structure) into a temp dir so docbuilder can lint them as a tree.
-        for f in {staged_files}; do
-          mkdir -p "${TEMP_DIR}/$(dirname "$f")"
-          git show ":$f" > "${TEMP_DIR}/$f"
-        done
-
-        "$DOCBUILDER_CMD" lint "${TEMP_DIR}" --quiet
+        # The tree that is about to be committed is linted, not a copy
+        # of the staged files. A copy has no neighbours: every link to a
+        # file that was not staged is a broken link, and the hook
+        # rejected the commit of every documentation that links to a
+        # file of its own repository. The copy is made from the index,
+        # so the files are checked in the state they are committed in.
+        TREE="${WORK_DIR}/tree"
+        mkdir -p "${TREE}"
+        git checkout-index --all --prefix="${TREE}/"
+        # The copy needs a repository of its own: DocBuilder resolves the
+        # repository root to decide which files are excluded, and without
+        # one it resolves it to the directory of each file.
+        ( cd "${TREE}" && git init -q . && "${DOCBUILDER}" lint --quiet )
 
     # ─── typos-cli ────────────────────────────────────────────────────────
     # Spell-checks staged content with crate-ci/typos. Tool auto-detects

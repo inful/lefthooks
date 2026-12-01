@@ -92,7 +92,13 @@ else
     bad=""
     while read -r glob; do
         [[ -z "${glob}" ]] && continue
-        if [[ "${glob}" != **/* ]]; then
+        # The glob has to start with "**/": a glob that starts with a
+        # directory ("scripts/*.sh") or with nothing ("*.md") matches
+        # the root only, and a file in a package directory skips the
+        # hook in silence. Note that the pattern is anchored at the
+        # start: "**/*" as a pattern matches any glob that contains a
+        # slash anywhere, so "scripts/*.sh" would pass.
+        if [[ "${glob}" != "**/"* ]]; then
             bad="${bad} ${glob}"
         fi
     done <<< "${docbuilder_globs}"
