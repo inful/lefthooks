@@ -107,9 +107,15 @@ pre-commit:
     # ─── SQL (sqlc) ───────────────────────────────────────────────────────
     # Drift check only fires when both *.sql files are staged AND sqlc.yaml
     # is present in the consumer repo.
+    #
+    # The glob is "**/*.sql" and not "*.sql": with the doublestar matcher,
+    # "*.sql" matches a SQL file in the repository ROOT only. A consumer
+    # whose queries live in internal/state/ - which is where sqlc keeps
+    # them by convention - got no drift check at all, and the log line
+    # said "skip" rather than "fail".
 
     sqlc-check:
-      glob: "*.sql"
+      glob: "**/*.sql"
       run: |
         if [ -f sqlc.yaml ]; then
           sqlc generate

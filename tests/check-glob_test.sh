@@ -37,6 +37,7 @@ HOOKS=(
     "golangci-lint:**/*.go"
     "go-test:**/*.go"
     "markdownlint:**/*.md"
+    "sqlc-check:**/*.sql"
 )
 
 # glob_of prints the glob of the hook named $1.
