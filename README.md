@@ -56,6 +56,7 @@ The file-wide hooks that mean "any staged file" use `**/*`.
 | `govet` | pre-commit | `**/*.go` staged, `go` installed, `go.mod` present | Run `go vet ./...` on the committed state |
 | `golangci-lint` | pre-commit | `**/*.go` staged, `golangci-lint` installed, `go.mod` present | Run the lint suite on the committed state |
 | `go-test` | pre-commit | `**/*.go` staged, `go` installed, `go.mod` present | Run the short race tests on the committed state |
+| `govulncheck` | pre-commit | `**/*.go` staged, `govulncheck` installed, `go.mod` present | Scan the source for known vulns in transitive deps (`-mode=source`) |
 | `markdownlint` | pre-commit | `**/*.md` staged, `markdownlint` installed | Lint markdown |
 | `sqlc-check` | pre-commit | `**/*.sql` staged, `sqlc` installed, `sqlc.yaml` present | Verify the generated code is up to date |
 | `docbuilder-lint` | pre-commit | `**/*.md` / image assets staged, docbuilder binary on PATH OR local `cmd/docbuilder` fallback in `go.mod` | Lint the documentation tree that is about to be committed via `docbuilder lint` |
@@ -70,7 +71,6 @@ The file-wide hooks that mean "any staged file" use `**/*`.
 | `check-conventional-commit.sh` | commit-msg | always | Validate Conventional Commits format |
 | `go-test-race` | pre-push | `go` installed, `go.mod` present | Run the full race tests |
 | `golangci-lint` | pre-push | `go` installed, `go.mod` present | Lint with a longer timeout |
-| `govulncheck` | pre-push | `govulncheck` installed, `go.mod` present | Scan the source for known vulns in transitive deps (`-mode=source`) |
 
 ### What the hooks judge
 
@@ -84,10 +84,10 @@ formatted result. The fix is staged when the working tree and the index
 agree; when they do not, lefthook keeps the edits of the developer and
 leaves the fix unstaged, and it says so.
 
-`govulncheck` is in pre-push: it downloads the database of vuln.go.dev,
-and it exits with the same code when the database cannot be fetched as
-when it finds a vulnerability. In pre-commit that refused every commit of
-a developer without a network.
+`govulncheck` needs the database of vuln.go.dev. It exits with 3 when it
+finds a vulnerability and with 1 when it cannot run at all — a database
+that cannot be fetched, for example. A finding refuses the commit; an
+error of the tool does not, and the reason is printed.
 
 ### The first commit of a new repository
 
