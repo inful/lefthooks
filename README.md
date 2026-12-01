@@ -15,7 +15,7 @@ when its preconditions are met:
 
 | Gate | Mechanism | What it does |
 |------|-----------|--------------|
-| **File type** | `glob:` on each command | If no staged files match the pattern, lefthook auto-skips the command. |
+| **File type** | `glob:` on each command | If no staged files match the pattern, lefthook auto-skips the command. See [glob depth](#glob-depth) below. |
 | **Project shape** | `skip:` with shell conditions | E.g. Go hooks skip when there's no `go.mod`; `sqlc-check` skips when there's no `sqlc.yaml`; any tool-not-installed hook skips silently. |
 
 Result: any consumer repo that imports this config picks up exactly the
@@ -23,14 +23,38 @@ hooks that apply to it, with **no per-repo overrides required**. A repo
 with only Markdown files gets markdownlint; a Go repo gets the Go suite;
 a Go repo with sqlc.yaml additionally gets the sqlc drift check.
 
+## Glob depth
+
+The config sets `glob_matcher: doublestar`, so `**` crosses directory
+boundaries and `*` does not. That makes the difference between these two:
+
+| Glob | Matches |
+|------|---------|
+| `*.go` | `main.go` — and nothing in a package directory |
+| `**/*.go` | `main.go`, `cmd/tool/main.go`, `internal/state/db.go` |
+
+A hook gated on `*.go` therefore **skips in silence** on every consumer
+that keeps its Go files in a package directory — which is nearly all of
+them. The hook looks installed and runs nothing, and the log line says
+"skip" rather than "fail".
+
+The four Go hooks now use `**/*.go`. The Markdown and sqlc hooks still use
+`*.md` and `*.sql`, which has the same limitation: a consumer whose
+Markdown or SQL lives in a subdirectory gets no markdownlint and no sqlc
+drift check. They are left alone here because widening them changes what
+runs in repos that generate Markdown — a Hugo site, for instance — and
+that deserves its own change, with its own evidence.
+
+The file-wide hooks that mean "any staged file" use `**/*`.
+
 ## Hook inventory
 
 | Hook | Stage | Precondition | Action |
 |------|-------|--------------|--------|
-| `gofmt` | pre-commit | `*.go` staged, `gofmt` installed, `go.mod` present | Check formatting; auto-stage fixes |
-| `govet` | pre-commit | `*.go` staged, `go` installed, `go.mod` present | Run `go vet ./...` |
-| `golangci-lint` | pre-commit | `*.go` staged, `golangci-lint` installed | Run lint suite |
-| `go-test` | pre-commit | `*.go` staged, `go` installed, `go.mod` present | Run short race tests |
+| `gofmt` | pre-commit | `**/*.go` staged, `gofmt` installed, `go.mod` present | Check formatting; auto-stage fixes |
+| `govet` | pre-commit | `**/*.go` staged, `go` installed, `go.mod` present | Run `go vet ./...` |
+| `golangci-lint` | pre-commit | `**/*.go` staged, `golangci-lint` installed | Run lint suite |
+| `go-test` | pre-commit | `**/*.go` staged, `go` installed, `go.mod` present | Run short race tests |
 | `govulncheck` | pre-commit | `**/*.go` staged, `govulncheck` installed, `go.mod` present | Scan source for known vulns in transitive deps (`-mode=source`) |
 | `markdownlint` | pre-commit | `*.md` staged, `markdownlint` installed | Lint markdown |
 | `sqlc-check` | pre-commit | `*.sql` staged, `sqlc` installed, `sqlc.yaml` present | Verify generated code is up to date |

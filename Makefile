@@ -34,6 +34,7 @@ help:
 
 test:
 	@bash tests/check-conventional-commit_test.sh
+	@bash tests/check-go-glob_test.sh
 
 validate:
 	@command -v lefthook >/dev/null 2>&1 || { echo "lefthook not on PATH"; exit 1; }

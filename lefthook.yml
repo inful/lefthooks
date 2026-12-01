@@ -35,9 +35,16 @@ pre-commit:
     # ─── Go ───────────────────────────────────────────────────────────────
     # Each runs only when *.go files are staged AND a go.mod exists AND the
     # tool is on PATH.
+    #
+    # The glob is "**/*.go" and not "*.go": with the doublestar matcher,
+    # "*.go" matches a Go file in the repository ROOT only. Almost every
+    # consumer keeps its Go files in a package directory - cmd/, internal/,
+    # pkg/ - so "*.go" made these four hooks skip in silence on every
+    # commit that touched a Go file. The hooks looked installed and ran
+    # nothing. "**/*.go" matches at any depth, and the root as well.
 
     gofmt:
-      glob: "*.go"
+      glob: "**/*.go"
       run: gofmt -l {staged_files} | (! grep .)
       stage_fixed: true
       skip:
@@ -45,20 +52,20 @@ pre-commit:
         - run: "test ! -f go.mod"
 
     govet:
-      glob: "*.go"
+      glob: "**/*.go"
       run: go vet ./...
       skip:
         - run: "! command -v go"
         - run: "test ! -f go.mod"
 
     golangci-lint:
-      glob: "*.go"
+      glob: "**/*.go"
       run: golangci-lint run --timeout 5m ./...
       skip:
         - run: "! command -v golangci-lint"
 
     go-test:
-      glob: "*.go"
+      glob: "**/*.go"
       run: go test -race -count=1 -short ./...
       skip:
         - run: "! command -v go"
