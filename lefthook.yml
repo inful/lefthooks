@@ -184,6 +184,14 @@ pre-commit:
         - "**/*.gif"
         - "**/*.svg"
       run: |
+        # A git hook exports GIT_DIR, and in a linked worktree it points
+        # at the git directory of the worktree. "git init" would then
+        # reinitialize the repository of the developer - and empty its
+        # index - instead of giving the copy of the tree a repository of
+        # its own. The commands below must use the repository of the
+        # current directory.
+        unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+
         WORK_DIR=$(mktemp -d)
         trap 'rm -rf "${WORK_DIR}"' EXIT
 
