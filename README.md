@@ -38,12 +38,12 @@ that keeps its Go files in a package directory — which is nearly all of
 them. The hook looks installed and runs nothing, and the log line says
 "skip" rather than "fail".
 
-The four Go hooks now use `**/*.go`. The Markdown and sqlc hooks still use
-`*.md` and `*.sql`, which has the same limitation: a consumer whose
-Markdown or SQL lives in a subdirectory gets no markdownlint and no sqlc
-drift check. They are left alone here because widening them changes what
-runs in repos that generate Markdown — a Hugo site, for instance — and
-that deserves its own change, with its own evidence.
+The Go hooks use `**/*.go`, the Markdown hooks use `**/*.md`. The sqlc
+hook still uses `*.sql`, which has the same limitation: a consumer whose
+SQL lives in a subdirectory — `internal/state/`, for instance — gets no
+sqlc drift check. It is left alone here because widening it changes what
+runs in every consumer that has a `.sql` file somewhere, and that
+deserves its own change, with its own evidence.
 
 The file-wide hooks that mean "any staged file" use `**/*`.
 
@@ -56,9 +56,9 @@ The file-wide hooks that mean "any staged file" use `**/*`.
 | `golangci-lint` | pre-commit | `**/*.go` staged, `golangci-lint` installed | Run lint suite |
 | `go-test` | pre-commit | `**/*.go` staged, `go` installed, `go.mod` present | Run short race tests |
 | `govulncheck` | pre-commit | `**/*.go` staged, `govulncheck` installed, `go.mod` present | Scan source for known vulns in transitive deps (`-mode=source`) |
-| `markdownlint` | pre-commit | `*.md` staged, `markdownlint` installed | Lint markdown |
+| `markdownlint` | pre-commit | `**/*.md` staged, `markdownlint` installed | Lint markdown |
 | `sqlc-check` | pre-commit | `*.sql` staged, `sqlc` installed, `sqlc.yaml` present | Verify generated code is up to date |
-| `docbuilder-lint` | pre-commit | `*.md` / image assets staged, docbuilder binary on PATH OR local `cmd/docbuilder` fallback in `go.mod` | Lint staged documentation tree via `docbuilder lint` |
+| `docbuilder-lint` | pre-commit | `**/*.md` / image assets staged, docbuilder binary on PATH OR local `cmd/docbuilder` fallback in `go.mod` | Lint the documentation tree that is about to be committed via `docbuilder lint` |
 | `check-conventional-commit.sh` | commit-msg | always | Validate Conventional Commits format |
 | `go-test-race` | pre-push | `go` installed, `go.mod` present | Run full race tests |
 | `golangci-lint` | pre-push | `go` installed, `go.mod` present | Lint with longer timeout |
