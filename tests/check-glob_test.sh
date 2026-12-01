@@ -36,7 +36,6 @@ HOOKS=(
     "govet:**/*.go"
     "golangci-lint:**/*.go"
     "go-test:**/*.go"
-    "govulncheck:**/*.go"
     "markdownlint:**/*.md"
     "sqlc-check:**/*.sql"
     "typos:**/*"

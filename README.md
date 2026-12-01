@@ -52,25 +52,51 @@ The file-wide hooks that mean "any staged file" use `**/*`.
 
 | Hook | Stage | Precondition | Action |
 |------|-------|--------------|--------|
-| `gofmt` | pre-commit | `**/*.go` staged, `gofmt` installed, `go.mod` present | Fix formatting and stage the result |
-| `govet` | pre-commit | `**/*.go` staged, `go` installed, `go.mod` present | Run `go vet ./...` |
-| `golangci-lint` | pre-commit | `**/*.go` staged, `golangci-lint` installed, `go.mod` present | Run lint suite |
-| `go-test` | pre-commit | `**/*.go` staged, `go` installed, `go.mod` present | Run short race tests |
-| `govulncheck` | pre-commit | `**/*.go` staged, `govulncheck` installed, `go.mod` present | Scan source for known vulns in transitive deps (`-mode=source`) |
+| `gofmt` | pre-commit | `**/*.go` staged, `gofmt` installed, `go.mod` present | Fix the formatting and stage the result |
+| `govet` | pre-commit | `**/*.go` staged, `go` installed, `go.mod` present | Run `go vet ./...` on the committed state |
+| `golangci-lint` | pre-commit | `**/*.go` staged, `golangci-lint` installed, `go.mod` present | Run the lint suite on the committed state |
+| `go-test` | pre-commit | `**/*.go` staged, `go` installed, `go.mod` present | Run the short race tests on the committed state |
 | `markdownlint` | pre-commit | `**/*.md` staged, `markdownlint` installed | Lint markdown |
-| `sqlc-check` | pre-commit | `**/*.sql` staged, `sqlc` installed, `sqlc.yaml` present | Verify generated code is up to date |
+| `sqlc-check` | pre-commit | `**/*.sql` staged, `sqlc` installed, `sqlc.yaml` present | Verify the generated code is up to date |
 | `docbuilder-lint` | pre-commit | `**/*.md` / image assets staged, docbuilder binary on PATH OR local `cmd/docbuilder` fallback in `go.mod` | Lint the documentation tree that is about to be committed via `docbuilder lint` |
 | `typos` | pre-commit | any file staged, `typos` installed | Spell-check the staged files |
 | `gitleaks` | pre-commit | any file staged, `gitleaks` installed | Secret detection on the staged diff (needs gitleaks 8.19 or newer) |
 | `shellcheck` | pre-commit | `**/*.sh` / `.bash` / `.zsh` / `.ksh` staged, `shellcheck` installed | Lint the staged shell scripts |
+| `actionlint` | pre-commit | `.github/workflows/*.yml` staged, `actionlint` installed | Validate the staged GitHub Actions workflows |
 | `hadolint` | pre-commit | `**/Dockerfile` staged, `hadolint` installed | Lint the staged Dockerfiles |
-| `actionlint` | pre-commit | `.github/workflows/*.yml` staged, `actionlint` installed | Validate the GitHub Actions workflows |
 | `check-merge-conflicts` | pre-commit | any file staged | Block unresolved merge-conflict markers |
 | `check-trailing-whitespace` | pre-commit | any file staged | Block trailing spaces and tabs |
 | `check-large-files` | pre-commit | any file staged | Block files larger than 5 MB |
 | `check-conventional-commit.sh` | commit-msg | always | Validate Conventional Commits format |
-| `go-test-race` | pre-push | `go` installed, `go.mod` present | Run full race tests |
-| `golangci-lint` | pre-push | `go` installed, `go.mod` present | Lint with longer timeout |
+| `go-test-race` | pre-push | `go` installed, `go.mod` present | Run the full race tests |
+| `golangci-lint` | pre-push | `go` installed, `go.mod` present | Lint with a longer timeout |
+| `govulncheck` | pre-push | `govulncheck` installed, `go.mod` present | Scan the source for known vulns in transitive deps (`-mode=source`) |
+
+### What the hooks judge
+
+The hooks that judge the whole repository — `govet`, `golangci-lint`,
+`go-test`, `sqlc-check` and `docbuilder-lint` — run in a copy of the index,
+so they see the state that is **committed**. A file that is half written in
+the working tree does not refuse a commit that has nothing to do with it.
+
+`gofmt` is the exception: it works on the staged files and stages the
+formatted result. The fix is staged when the working tree and the index
+agree; when they do not, lefthook keeps the edits of the developer and
+leaves the fix unstaged, and it says so.
+
+`govulncheck` is in pre-push: it downloads the database of vuln.go.dev,
+and it exits with the same code when the database cannot be fetched as
+when it finds a vulnerability. In pre-commit that refused every commit of
+a developer without a network.
+
+### The first commit of a new repository
+
+Lefthook saves the unstaged changes before the hooks of `pre-commit` run,
+and that needs a commit to save them to. In a repository without a commit
+it fails ("Failed to save unstaged changes: exit status 128") and takes the
+whole hook with it. The hooks of `pre-commit` are therefore skipped until
+the repository has its first commit; the ones of `commit-msg` run from the
+start.
 
 ## Adding a consumer repo
 
@@ -106,22 +132,9 @@ make install-all CONSUMERS='/path/to/a /path/to/b'
 
 ### Manual path
 
-Replace the consumer repo's `lefthook.yml` with:
-
-```yaml
-# yaml-language-server: $schema=https://lefthook.dev/schema.json
-#
-# Imports the shared lefthook configuration from github.com/inful/lefthooks.
-# Pin `ref` to a tag for reproducible builds.
-
-min_version: 2.1.0
-
-remotes:
-  - git_url: https://github.com/inful/lefthooks.git
-    ref: v0.6.0
-    configs:
-      - lefthook.yml
-```
+Copy [`templates/lefthook.yml`](./templates/lefthook.yml) into the consumer
+repo as its `lefthook.yml`. It is the same file the installer copies, so
+there is one place where the import is written and it cannot drift.
 
 Then from the consumer repo:
 
@@ -134,10 +147,23 @@ into the consumer's effective config, and runs only the hooks that apply.
 
 ### Pinning the version
 
-Tag a release of this repo, e.g. `v0.2.0`, and have consumer repos pin
+Tag a release of this repo, e.g. `v0.7.0`, and have consumer repos pin
 their `remotes[].ref` to that tag. Bump the pin when you want consumers
 to pick up a new shared version. This keeps a known-good config frozen
 per-consumer and lets you stage rollouts repo-by-repo.
+
+The bump is a file in every consumer and in every consumer workflow, so it
+is done with one command:
+
+```sh
+make bump-consumers VERSION=v0.7.0
+```
+
+It rewrites the pin in the `lefthook.yml` and in the workflow of every
+consumer and prints what it changed. The commit and the pull request are
+left to you: every consumer is a repository of its own. A consumer whose
+workflow pins a commit instead of a tag is reported, because that one has
+to be updated by hand.
 
 ### Local-only overrides
 
@@ -163,6 +189,7 @@ stay local.
 
 - lefthook `>= 2.1.0` (matches `min_version` in `lefthook.yml`). `make test`
   runs the hooks in a throw-away repository, so it needs lefthook on PATH.
+- Go, for the same reason: the test suite runs the Go hooks.
 - For Go projects: a working `go` toolchain and (optionally)
   `golangci-lint`.
 - For Markdown projects: optionally `markdownlint-cli`.
