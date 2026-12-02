@@ -164,6 +164,17 @@ places a version is written:
 - the `uses:` of the reusable workflow in the workflow of the consumer,
   with the manager "github-actions" that comes with Renovate
 
+Both are one dependency, so one pull request moves both places. A
+consumer that pins the workflow by commit (docbuilder does) is moved by
+the same pull request: Renovate rewrites the commit and the version in
+the comment next to it.
+
+Only the shared config is managed. The actions and the dependencies of
+the consumer are left alone — the preset enables only the two managers
+above and switches off every action that is not `inful/lefthooks`. Drop
+the `enabledManagers` and the first rule of the preset to let Renovate
+loose on the consumer as well.
+
 A consumer uses it with three lines:
 
 ```json
