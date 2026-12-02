@@ -1,9 +1,11 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["config:base"],
+  "enabledManagers": ["custom.regex", "github-actions"],
   "customManagers": [
     {
       "customType": "regex",
+      "description": "The ref of the shared config in the lefthook.yml of the consumer",
       "managerFilePatterns": ["/(^|\\/)lefthook\\.yml$/"],
       "matchStrings": [
         "ref:\\s*(?<currentValue>v[0-9]+\\.[0-9]+\\.[0-9]+)"
@@ -16,9 +18,16 @@
   ],
   "packageRules": [
     {
-      "description": "The shared config is a policy: the pull request of the bump is merged when the consumer is green",
+      "description": "Only the shared config is managed here, the actions of the consumer are not",
+      "matchManagers": ["github-actions"],
+      "matchDepNames": ["!inful/lefthooks"],
+      "enabled": false
+    },
+    {
+      "description": "The bump of the shared config merges itself when the consumer is green",
       "matchManagers": ["custom.regex", "github-actions"],
-      "matchPackageNames": ["inful/lefthooks"],
+      "matchDepNames": ["inful/lefthooks"],
+      "enabled": true,
       "automerge": true,
       "automergeType": "pr",
       "automergeStrategy": "squash",
