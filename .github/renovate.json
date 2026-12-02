@@ -1,0 +1,28 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:base"],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "managerFilePatterns": ["/(^|\\/)lefthook\\.yml$/"],
+      "matchStrings": [
+        "ref:\\s*(?<currentValue>v[0-9]+\\.[0-9]+\\.[0-9]+)"
+      ],
+      "datasourceTemplate": "github-tags",
+      "depNameTemplate": "inful/lefthooks",
+      "packageNameTemplate": "https://github.com/inful/lefthooks",
+      "versioningTemplate": "semver"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "The shared config is a policy: the pull request of the bump is merged when the consumer is green",
+      "matchManagers": ["custom.regex", "github-actions"],
+      "matchPackageNames": ["inful/lefthooks"],
+      "automerge": true,
+      "automergeType": "pr",
+      "automergeStrategy": "squash",
+      "minimumReleaseAge": "0"
+    }
+  ]
+}
