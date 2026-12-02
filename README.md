@@ -152,8 +152,34 @@ their `remotes[].ref` to that tag. Bump the pin when you want consumers
 to pick up a new shared version. This keeps a known-good config frozen
 per-consumer and lets you stage rollouts repo-by-repo.
 
-The bump is a file in every consumer and in every consumer workflow, so it
-is done with one command:
+The bump is a file in every consumer and in every consumer workflow, so
+it is done by [Renovate](https://docs.renovatebot.com/), not by hand.
+
+The shared config is the preset of the consumers:
+[`.github/renovate.json`](./.github/renovate.json). It knows the two
+places a version is written:
+
+- the `ref:` of the `remotes:` in the `lefthook.yml` of the consumer,
+  with a custom manager of the type "regex"
+- the `uses:` of the reusable workflow in the workflow of the consumer,
+  with the manager "github-actions" that comes with Renovate
+
+A consumer uses it with three lines:
+
+```json
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["local>inful/lefthooks//.github/renovate.json"]
+}
+```
+
+Enable the Mend app for the repository (it is free for a public
+repository), and Renovate opens the pull request of the bump in the
+consumer when a new tag is cut here. The pull request merges itself when
+the continuous integration of the consumer is green, so a consumer that
+breaks keeps the version it has.
+
+Without the app, the bump is one command:
 
 ```sh
 make bump-consumers VERSION=v0.7.0
