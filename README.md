@@ -175,6 +175,12 @@ above and switches off every action that is not `inful/lefthooks`. Drop
 the `enabledManagers` and the first rule of the preset to let Renovate
 loose on the consumer as well.
 
+The preset is checked by `make test-renovate`: it builds a throw-away
+consumer pinned one version back, runs Renovate against it and asserts
+that **both** pins move. A preset that moves only one of them is silent
+in the pull request — the pull request looks right, one file is simply
+not in it — so the check is the only place where it shows.
+
 A consumer uses it with three lines:
 
 ```json
@@ -185,10 +191,16 @@ A consumer uses it with three lines:
 ```
 
 Enable the Mend app for the repository (it is free for a public
-repository), and Renovate opens the pull request of the bump in the
-consumer when a new tag is cut here. The pull request merges itself when
-the continuous integration of the consumer is green, so a consumer that
-breaks keeps the version it has.
+repository), and turn on **Settings → General → Pull Requests → Allow
+auto-merge** in the consumer — without it GitHub refuses the merge that
+Renovate asks for and the bump waits for a human.
+
+Renovate opens the pull request of the bump in the consumer when a new
+tag is cut here. The pull request merges itself when the continuous
+integration of the consumer is green, so a consumer that breaks keeps
+the version it has. "Green" here means the gate of the consumer: the
+hooks of the pinned version pass their test suite and the merged config
+of the consumer is valid — see [CI](#ci).
 
 Without the app, the bump is one command:
 
@@ -219,8 +231,20 @@ stay local.
 2. Add the hook with both a `glob:` (file-type gate) and a `skip:` with
    any additional shell-conditional gates (tool presence, config-file
    presence, project layout).
-3. Bump the version tag and have consumers update their `ref`.
+3. Bump the version tag. The consumers move to it by themselves —
+   Renovate opens the pull request of the bump in each of them and
+   merges it when the consumer is green.
 4. Document the new hook in the table above.
+
+## Releasing
+
+1. Bump the version tag of the release (e.g. `v0.8.0`) on `main`.
+2. Bump the `ref:` in [`templates/lefthook.yml`](./templates/lefthook.yml)
+   to the same tag — it is the version a new consumer starts with.
+3. The consumers move by themselves: Renovate opens the pull request of
+   the bump in each of them and merges it when the consumer is green.
+   Without the app, `make bump-consumers VERSION=v0.8.0` does it by
+   hand.
 
 ## Repo requirements for developers
 
@@ -325,10 +349,22 @@ This repo ships two GitHub Actions workflows under `.github/workflows/`:
   and `make dump`. `make test` runs the commit-msg suite, the glob
   assertions and the hooks themselves in a throw-away repository;
   `validate` and `dump` catch YAML / schema errors in `lefthook.yml`.
+  A second job, `the preset moves both pins`, runs
+  `make test-renovate`: it asks Renovate what it does with a consumer
+  pinned one version back and fails when the preset moves only one of
+  the two pins.
 
 - **`consumer-validate.yml`** — a **reusable workflow** (`workflow_call`
-  trigger). Installs lefthook and runs `lefthook validate` against
-  the calling repo's merged config. Consumer repos invoke it via:
+  trigger). It is the gate of a consumer, and it does two things:
+
+  1. it reads the `ref:` pin out of the `lefthook.yml` of the consumer
+     and runs the test suite of that version of this repository — the
+     hooks the developer runs locally, tested before the consumer adopts
+     them;
+  2. it installs lefthook and runs `lefthook validate` against the
+     calling repo's merged config.
+
+  Consumer repos invoke it via:
 
   ```yaml
   # .github/workflows/lefthook-validate.yml in a consumer
@@ -346,6 +382,18 @@ This repo ships two GitHub Actions workflows under `.github/workflows/`:
   credentials. Consumer-side `git_url` in `lefthook.yml` is HTTPS for
   the same reason.
 
+## Renovate
+
+This repo is the source of the preset of the consumers:
+[`.github/renovate.json`](./.github/renovate.json). A consumer extends
+it with three lines and nothing else.
+
+This repo has a Renovate configuration of its own:
+[`renovate.json`](./renovate.json). It extends the same preset — the
+preset switches off every action that is not `inful/lefthooks`, which is
+right for a consumer but wrong for the repo that owns the preset — and
+switches this repository's own actions back on.
+
 ## Layout
 
 ```
@@ -353,7 +401,9 @@ This repo ships two GitHub Actions workflows under `.github/workflows/`:
 ├── README.md                                  # this file
 ├── Makefile                                   # test / validate / install-into / install-all
 ├── lefthook.yml                               # the master hook set
+├── renovate.json                              # the Renovate config of this repo
 ├── .github/
+│   ├── renovate.json                          # the preset of the consumers
 │   └── workflows/
 │       ├── ci.yml                             # validate + test + dump on every push/PR
 │       └── consumer-validate.yml              # reusable workflow for consumer CI
@@ -369,7 +419,8 @@ This repo ships two GitHub Actions workflows under `.github/workflows/`:
 └── tests/
     ├── check-conventional-commit_test.sh      # 16-case test suite
     ├── check-glob_test.sh                     # the globs of every hook
-    └── check-hooks_test.sh                    # the hooks, run in a temp repo
+    ├── check-hooks_test.sh                    # the hooks, run in a temp repo
+    └── check-renovate-preset.sh               # the preset moves both pins
 ```
 
 The `.lefthook/` directory is lefthook's default `source_dir`. The
@@ -397,4 +448,6 @@ This repo follows [Semantic Versioning](https://semver.org/).
 - **Minor** bumps add new hooks (always gated, so safe to adopt).
 - **Patch** bumps fix scripts or comment-only changes.
 
-Consumers should pin `ref:` to a tag and bump deliberately.
+Consumers should pin `ref:` to a tag. The bump of that pin is done by
+Renovate, and it waits for the gate of the consumer — the hooks of the
+new version have to pass their test suite there first.

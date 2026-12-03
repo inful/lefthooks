@@ -1,6 +1,5 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["config:base"],
   "enabledManagers": ["custom.regex", "github-actions"],
   "customManagers": [
     {
@@ -8,11 +7,10 @@
       "description": "The ref of the shared config in the lefthook.yml of the consumer",
       "managerFilePatterns": ["/(^|\\/)lefthook\\.yml$/"],
       "matchStrings": [
-        "ref:\\s*(?<currentValue>v[0-9]+\\.[0-9]+\\.[0-9]+)"
+        "git_url: https://github\\.com/inful/lefthooks\\.git\\n[ \\t]*ref:[ \\t]*(?<currentValue>v[0-9]+\\.[0-9]+\\.[0-9]+)"
       ],
       "datasourceTemplate": "github-tags",
       "depNameTemplate": "inful/lefthooks",
-      "packageNameTemplate": "https://github.com/inful/lefthooks",
       "versioningTemplate": "semver"
     }
   ],

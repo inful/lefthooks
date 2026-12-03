@@ -1,0 +1,11 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["local>inful/lefthooks//.github/renovate.json"],
+  "packageRules": [
+    {
+      "description": "The central repo manages its own actions too - the preset switches them off for the consumers",
+      "matchManagers": ["github-actions"],
+      "enabled": true
+    }
+  ]
+}

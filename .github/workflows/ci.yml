@@ -44,3 +44,20 @@ jobs:
         # non-zero exit if parsing fails. Suppress output to avoid
         # spamming the log with the full 200-line config dump.
         run: make dump > /dev/null
+
+  renovate:
+    name: the preset moves both pins
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          # The tags are the versions: the test pins a throw-away
+          # consumer one version back and asks Renovate what it does
+          # with it.
+          fetch-depth: 0
+
+      - name: Check the Renovate preset
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: make test-renovate
