@@ -1,7 +1,15 @@
 # .github/workflows/consumer-validate.yml — REUSABLE workflow.
 #
-# Runs `lefthook validate` against the calling consumer's lefthook.yml
-# to catch corrupted consumer configs before they break local commits.
+# The gate of a consumer: it tests the hooks of the version the consumer
+# pins and validates the merged config of the consumer.
+#
+#   1. It reads the `ref:` pin out of the lefthook.yml of the consumer
+#      and runs the test suite of that version of this repository. Those
+#      are the hooks the developer runs locally, so a green run says they
+#      work.
+#   2. It runs `lefthook validate` against the merged config of the
+#      consumer, to catch a corrupted config before it breaks local
+#      commits.
 #
 # Consumers invoke this from their own .github/workflows/ci.yml with:
 #
@@ -22,7 +30,7 @@ jobs:
   validate:
     name: Validate consumer lefthook.yml
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
@@ -33,6 +41,31 @@ jobs:
 
       - name: Install lefthook
         run: go install github.com/evilmartians/lefthook/v2@v2.2.2
+
+      - name: Read the pinned version of the shared config
+        id: pin
+        run: |
+          # The pin in the lefthook.yml of the consumer is the version
+          # the developer runs locally, so it is the version that has to
+          # be tested here - not the version of this workflow.
+          ref=$(sed -nE 's/^[[:space:]]*ref:[[:space:]]*(v[0-9]+\.[0-9]+\.[0-9]+).*/\1/p' \
+            lefthook.yml | head -1)
+          if [ -z "$ref" ]; then
+            echo "::error::no ref: pin for inful/lefthooks in lefthook.yml"
+            exit 1
+          fi
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+
+      - name: Test the hooks of that version
+        # The hooks of the pinned version run their own test suite here,
+        # the same suite this repository runs before it cuts a tag. A
+        # green "validate" says the config parses; this says the hooks
+        # of the version the consumer adopts work.
+        run: |
+          git clone --depth 1 --branch "${{ steps.pin.outputs.ref }}" \
+            https://github.com/inful/lefthooks.git "$RUNNER_TEMP/lefthooks"
+          cd "$RUNNER_TEMP/lefthooks"
+          make test
 
       - name: Validate consumer config
         # `lefthook validate` reads the merged config (including the

@@ -24,11 +24,12 @@ CONSUMERS ?= \
 	$(REPOS_DIR)/readeckorator \
 	$(REPOS_DIR)/repo-mr-file
 
-.PHONY: help test validate dump install-into install-all bump-consumers
+.PHONY: help test test-renovate validate dump install-into install-all bump-consumers
 
 help:
 	@echo "Targets:"
 	@echo "  make test                                Run the test suites"
+	@echo "  make test-renovate                       Check that the Renovate preset moves both pins"
 	@echo "  make validate                            Validate the central lefthook config"
 	@echo "  make dump                                Print the merged config as JSON"
 	@echo "  make install-into REPO=/path/to/consumer Install shared hooks into one consumer"
@@ -39,6 +40,12 @@ test:
 	@bash tests/check-conventional-commit_test.sh
 	@bash tests/check-glob_test.sh
 	@bash tests/check-hooks_test.sh
+
+# The preset of the consumers is the automation that moves the pin of the
+# shared config in six repositories. It needs node and a GitHub token, so
+# it is a target of its own and not part of "make test".
+test-renovate:
+	@bash tests/check-renovate-preset.sh
 
 validate:
 	@command -v lefthook >/dev/null 2>&1 || { echo "lefthook not on PATH"; exit 1; }
