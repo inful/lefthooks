@@ -236,6 +236,16 @@ stay local.
    merges it when the consumer is green.
 4. Document the new hook in the table above.
 
+## Releasing
+
+1. Bump the version tag of the release (e.g. `v0.8.0`) on `main`.
+2. Bump the `ref:` in [`templates/lefthook.yml`](./templates/lefthook.yml)
+   to the same tag — it is the version a new consumer starts with.
+3. The consumers move by themselves: Renovate opens the pull request of
+   the bump in each of them and merges it when the consumer is green.
+   Without the app, `make bump-consumers VERSION=v0.8.0` does it by
+   hand.
+
 ## Repo requirements for developers
 
 - lefthook `>= 2.1.0` (matches `min_version` in `lefthook.yml`). `make test`
